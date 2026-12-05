@@ -1,9 +1,5 @@
-var __create = Object.create;
 var __defProp = Object.defineProperty;
-var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
-var __getProtoOf = Object.getPrototypeOf;
-var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
   get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
 }) : x)(function(x) {
@@ -17,22 +13,6 @@ var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
-var __copyProps = (to, from, except, desc) => {
-  if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-  }
-  return to;
-};
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
-  // If the importer is in node compatibility mode or this is not an ESM
-  // file that has been converted to a CommonJS file using a Babel-
-  // compatible transform (i.e. "__esModule" has not been set), then set
-  // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
-  mod
-));
 
 // node_modules/dotenv/lib/main.js
 var require_main = __commonJS({
@@ -350,6 +330,52 @@ var require_main = __commonJS({
     module.exports.parse = DotenvModule.parse;
     module.exports.populate = DotenvModule.populate;
     module.exports = DotenvModule;
+  }
+});
+
+// node_modules/dotenv/lib/env-options.js
+var require_env_options = __commonJS({
+  "node_modules/dotenv/lib/env-options.js"(exports, module) {
+    var options = {};
+    if (process.env.DOTENV_CONFIG_ENCODING != null) {
+      options.encoding = process.env.DOTENV_CONFIG_ENCODING;
+    }
+    if (process.env.DOTENV_CONFIG_PATH != null) {
+      options.path = process.env.DOTENV_CONFIG_PATH;
+    }
+    if (process.env.DOTENV_CONFIG_QUIET != null) {
+      options.quiet = process.env.DOTENV_CONFIG_QUIET;
+    }
+    if (process.env.DOTENV_CONFIG_DEBUG != null) {
+      options.debug = process.env.DOTENV_CONFIG_DEBUG;
+    }
+    if (process.env.DOTENV_CONFIG_OVERRIDE != null) {
+      options.override = process.env.DOTENV_CONFIG_OVERRIDE;
+    }
+    if (process.env.DOTENV_CONFIG_DOTENV_KEY != null) {
+      options.DOTENV_KEY = process.env.DOTENV_CONFIG_DOTENV_KEY;
+    }
+    module.exports = options;
+  }
+});
+
+// node_modules/dotenv/lib/cli-options.js
+var require_cli_options = __commonJS({
+  "node_modules/dotenv/lib/cli-options.js"(exports, module) {
+    var re = /^dotenv_config_(encoding|path|quiet|debug|override|DOTENV_KEY)=(.+)$/;
+    module.exports = function optionMatcher(args) {
+      const options = args.reduce(function(acc, cur) {
+        const matches = cur.match(re);
+        if (matches) {
+          acc[matches[1]] = matches[2];
+        }
+        return acc;
+      }, {});
+      if (!("quiet" in options)) {
+        options.quiet = "true";
+      }
+      return options;
+    };
   }
 });
 
@@ -1578,6 +1604,7 @@ __export(util_exports, {
   required: () => required,
   safeExtend: () => safeExtend,
   shallowClone: () => shallowClone,
+  sizeCaps: () => sizeCaps,
   slugify: () => slugify,
   stringifyPrimitive: () => stringifyPrimitive,
   toZod: () => toZod,
@@ -2096,6 +2123,18 @@ function prefixIssues(path4, issues) {
 }
 function unwrapMessage(message) {
   return typeof message === "string" ? message : message?.message;
+}
+function sizeCaps(defChecks) {
+  const caps = [];
+  for (const ch of defChecks ?? []) {
+    const d = ch._zod.def;
+    if (!/_(length|size)$|_equals$/.test(d.check))
+      break;
+    const max = d.maximum ?? d.length ?? d.size;
+    if (max >= 0)
+      caps.push([max, ch]);
+  }
+  return caps;
 }
 function attachSchema(issues, start, inst) {
   var _a3;
@@ -3517,7 +3556,7 @@ ${content.join("\n")}
 var version = {
   major: 4,
   minor: 6,
-  patch: 5
+  patch: 7
 };
 
 // node_modules/zod/v4/core/schemas.js
@@ -4273,6 +4312,31 @@ var $ZodDate = /* @__PURE__ */ $constructor("$ZodDate", (inst, def) => {
     return payload;
   };
 });
+function capSize(inst, size) {
+  const caps = sizeCaps(inst._zod.def.checks);
+  if (!caps.length)
+    return;
+  const cap = Math.min(...caps.map((c) => c[0]));
+  const parse3 = inst._zod.parse;
+  inst._zod.parse = (payload, ctx) => {
+    const n = size(payload.value);
+    if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
+      for (const [max, ch] of sizeCaps(inst._zod.def.checks)) {
+        if (n > max && ch._zod.def.when(payload)) {
+          const start = payload.issues.length;
+          ch._zod.check(payload);
+          payload.issues[start].continue = false;
+          attachSchema(payload.issues, start, inst);
+          return payload;
+        }
+      }
+    }
+    return parse3(payload, ctx);
+  };
+}
+var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
+var mapSize = (input2) => input2 instanceof Map ? input2.size : -1;
+var setSize = (input2) => input2 instanceof Set ? input2.size : -1;
 function handleArrayResult(result, final, index) {
   if (result.issues.length) {
     final.issues.push(...prefixIssues(index, result.issues));
@@ -4316,6 +4380,7 @@ var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
     }
     return payload;
   };
+  capSize(inst, arraySize);
 });
 function handlePropertyResult(result, final, key, input2, optin, optout) {
   const isPresent = key in input2;
@@ -5272,6 +5337,7 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
       return Promise.all(proms).then(() => payload);
     return payload;
   };
+  capSize(inst, mapSize);
 });
 function handleMapResult(keyResult, valueResult, final, key, input2, inst, ctx) {
   if (keyResult.issues.length) {
@@ -5338,6 +5404,7 @@ var $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
       return Promise.all(proms).then(() => payload);
     return payload;
   };
+  capSize(inst, setSize);
 });
 function handleSetResult(result, final) {
   if (result.issues.length) {
@@ -14868,9 +14935,15 @@ function generateNullableCheck(doc, ctx, schema, accessor, buildsValue = true) {
   doc.write(`}`);
   return outputVar;
 }
+function generateSizeGate(doc, schema, size) {
+  for (const [max, check2] of sizeCaps(schema._zod.def.checks)) {
+    doc.write(`if (${size} > ${numericOperand(max, check2._zod.def.check)}) return INVALID;`);
+  }
+}
 function generateArrayCheck(doc, ctx, schema, accessor, buildsValue = true) {
   const def = schema._zod.def;
   doc.write(`if (!Array.isArray(${accessor})) return INVALID;`);
+  generateSizeGate(doc, schema, `${accessor}.length`);
   const outputVar = buildsValue ? newVar(ctx) : null;
   const iVar = newVar(ctx);
   const elemVar = newVar(ctx);
@@ -15270,6 +15343,7 @@ function literalPropertyKey(ctx, key) {
 function generateMapCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
   doc.write(`if (!(${accessor} instanceof Map)) return INVALID;`);
+  generateSizeGate(doc, schema, `${accessor}.size`);
   const outputVar = newVar(ctx);
   const kVar = newVar(ctx);
   const valVar = newVar(ctx);
@@ -15286,6 +15360,7 @@ function generateMapCheck(doc, ctx, schema, accessor) {
 function generateSetCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
   doc.write(`if (!(${accessor} instanceof Set)) return INVALID;`);
+  generateSizeGate(doc, schema, `${accessor}.size`);
   const outputVar = newVar(ctx);
   const valVar = newVar(ctx);
   doc.write(`const ${outputVar} = new Set();`);
@@ -20595,8 +20670,18 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// node_modules/dotenv/config.js
+(function() {
+  require_main().config(
+    Object.assign(
+      {},
+      require_env_options(),
+      require_cli_options()(process.argv)
+    )
+  );
+})();
+
 // server.ts
-var import_dotenv = __toESM(require_main(), 1);
 import path3 from "path";
 import fs3 from "fs";
 import { fileURLToPath } from "url";
@@ -22522,6 +22607,8 @@ async function dbQuery(text, params = []) {
         full_name: params[2],
         phone: params[3] || "",
         is_verified: false,
+        is_suspended: false,
+        token_version: 1,
         verification_token: params[4] || null,
         driving_license: null,
         citizenship_no: null,
@@ -22538,6 +22625,8 @@ async function dbQuery(text, params = []) {
         role: params[3] || "CUSTOMER",
         phone: params[4] || "",
         is_verified: params[5] || false,
+        is_suspended: false,
+        token_version: 1,
         verification_token: params[6] || null,
         driving_license: null,
         citizenship_no: null,
@@ -22603,17 +22692,41 @@ async function dbQuery(text, params = []) {
   }
   if (queryClean.includes("UPDATE users SET password_hash =")) {
     const passwordHash = params[0];
-    const id = Number(params[1]);
+    const id = Number(params[params.length - 1]);
     const idx = mockState.users.findIndex((u) => u.id === id);
     if (idx !== -1) {
       mockState.users[idx].password_hash = passwordHash;
+      if (queryClean.includes("token_version =") && params.length >= 3 && typeof params[1] === "number") {
+        mockState.users[idx].token_version = params[1];
+      } else if (queryClean.includes("token_version =")) {
+        mockState.users[idx].token_version = Number(mockState.users[idx].token_version ?? 1) + 1;
+      }
       mockState.users[idx].reset_token = null;
       mockState.users[idx].reset_token_expires = null;
       return { rows: [mockState.users[idx]] };
     }
     return { rows: [] };
   }
-  if (queryClean.includes("UPDATE users SET full_name =") || queryClean.includes("UPDATE users SET")) {
+  if (queryClean.includes("UPDATE users SET token_version =")) {
+    const id = Number(params[0]);
+    const idx = mockState.users.findIndex((u) => u.id === id);
+    if (idx !== -1) {
+      mockState.users[idx].token_version = Number(mockState.users[idx].token_version ?? 1) + 1;
+      return { rows: [mockState.users[idx]] };
+    }
+    return { rows: [] };
+  }
+  if (queryClean.includes("UPDATE users SET driving_license = COALESCE")) {
+    const id = Number(params[2]);
+    const idx = mockState.users.findIndex((u) => u.id === id);
+    if (idx !== -1) {
+      if (params[0]) mockState.users[idx].driving_license = params[0];
+      if (params[1]) mockState.users[idx].citizenship_no = params[1];
+      return { rows: [mockState.users[idx]] };
+    }
+    return { rows: [] };
+  }
+  if (queryClean.includes("UPDATE users SET full_name =")) {
     const id = Number(params[params.length - 1]);
     const idx = mockState.users.findIndex((u) => u.id === id);
     if (idx !== -1) {
@@ -22624,6 +22737,7 @@ async function dbQuery(text, params = []) {
       if (params[4] !== void 0 && params[4] !== null) mockState.users[idx].avatar_index = params[4];
       return { rows: [mockState.users[idx]] };
     }
+    return { rows: [] };
   }
   if (queryClean.includes("SELECT * FROM vehicles") && !queryClean.includes("WHERE")) {
     return { rows: mockState.vehicles };
@@ -22748,6 +22862,74 @@ async function dbQuery(text, params = []) {
     mockState.bookings.push(newBooking);
     return { rows: [newBooking] };
   }
+  if (queryClean.includes("SELECT DISTINCT vehicle_id FROM bookings")) {
+    const reqStart = String(params[0]);
+    const reqEnd = String(params[1]);
+    const blocking = /* @__PURE__ */ new Set(["Pending", "Awaiting Payment", "Confirmed", "Approved", "Active"]);
+    const overlaps = mockState.bookings.filter((b) => {
+      if (!blocking.has(b.status)) return false;
+      const bStart = String(b.start_date).slice(0, 10);
+      const bEnd = String(b.end_date).slice(0, 10);
+      return bStart <= reqStart && bEnd >= reqStart || bStart <= reqEnd && bEnd >= reqEnd || bStart >= reqStart && bEnd <= reqEnd;
+    });
+    const ids = Array.from(new Set(overlaps.map((b) => b.vehicle_id)));
+    return { rows: ids.map((vehicle_id) => ({ vehicle_id })) };
+  }
+  if (queryClean.includes("FROM bookings WHERE vehicle_id =") && queryClean.includes("status IN")) {
+    const vehicleId = Number(params[0]);
+    const reqStart = String(params[1]);
+    const reqEnd = String(params[2]);
+    const blocking = /* @__PURE__ */ new Set(["Confirmed", "Pending", "Awaiting Payment", "Approved", "Active"]);
+    const found = mockState.bookings.filter((b) => {
+      if (b.vehicle_id !== vehicleId || !blocking.has(b.status)) return false;
+      const bStart = String(b.start_date).slice(0, 10);
+      const bEnd = String(b.end_date).slice(0, 10);
+      return bStart <= reqStart && bEnd >= reqStart || bStart <= reqEnd && bEnd >= reqEnd || bStart >= reqStart && bEnd <= reqEnd;
+    });
+    return { rows: found };
+  }
+  if (queryClean.includes("FROM bookings b JOIN vehicles v")) {
+    const enrich = (b) => {
+      const v = mockState.vehicles.find((vh) => vh.id === b.vehicle_id) || {};
+      const u = mockState.users.find((us) => us.id === b.user_id) || {};
+      const sd = mockState.security_deposits.find((d) => d.booking_id === b.id) || {};
+      const dr = b.driver_id ? mockState.drivers.find((d) => d.id === b.driver_id) || {} : {};
+      return {
+        ...b,
+        vehicle_name: v.name || "Vehicle",
+        image_url: v.image_url || "",
+        vehicle_slug: v.slug || "",
+        vehicle_type: v.type || "",
+        brand: v.brand || "",
+        model: v.model || "",
+        year: v.year || 2024,
+        fuel_policy: v.fuel_policy || "Full-to-Full",
+        mileage_limit: v.mileage_limit || "Unlimited",
+        cancellation_policy: v.cancellation_policy || "Free cancellation up to 24h before pickup",
+        user_name: u.full_name || "Customer",
+        user_email: u.email || "",
+        user_phone: u.phone || "",
+        user_is_verified: Boolean(u.is_verified),
+        user_avatar_index: u.avatar_index ?? 0,
+        driver_name: dr.full_name || null,
+        driver_phone: dr.phone || null,
+        driver_license: dr.license_number || null,
+        deposit_status: sd.status || "Held",
+        deposit_deduction: sd.deduction_amount || 0,
+        deposit_reason: sd.deduction_reason || null,
+        has_reviewed: mockState.reviews.some((r) => r.booking_id === b.id)
+      };
+    };
+    if (queryClean.includes("WHERE b.user_id =")) {
+      const userId = Number(params[0]);
+      return { rows: mockState.bookings.filter((b) => b.user_id === userId).map(enrich).reverse() };
+    }
+    if (queryClean.includes("WHERE b.id =")) {
+      const bookingId = Number(params[0]);
+      return { rows: mockState.bookings.filter((b) => b.id === bookingId).map(enrich) };
+    }
+    return { rows: mockState.bookings.map(enrich).reverse() };
+  }
   if (queryClean.includes("SELECT * FROM bookings WHERE user_id =")) {
     const userId = Number(params[0]);
     const found = mockState.bookings.filter((b) => b.user_id === userId);
@@ -22804,15 +22986,19 @@ async function dbQuery(text, params = []) {
   }
   if (queryClean.includes("UPDATE bookings SET status =")) {
     const status = params[0];
-    const id = Number(params[1]);
+    const id = Number(params[params.length - 1]);
     const idx = mockState.bookings.findIndex((b) => b.id === id);
     if (idx !== -1) {
       mockState.bookings[idx].status = status;
-      if (params[2]) {
-        mockState.bookings[idx].payment_status = params[2];
+      if (queryClean.includes("cancellation_reason =")) {
+        mockState.bookings[idx].cancellation_reason = params[1];
+      } else if (params[2] !== void 0 && params.length >= 3) {
+        mockState.bookings[idx].payment_status = params[1];
       }
+      mockState.bookings[idx].updated_at = /* @__PURE__ */ new Date();
       return { rows: [mockState.bookings[idx]] };
     }
+    return { rows: [] };
   }
   if (queryClean.includes("UPDATE bookings SET payment_status =")) {
     const payment_status = params[0];
@@ -23210,7 +23396,51 @@ async function dbQuery(text, params = []) {
   }
   if (queryClean.includes("INSERT INTO payments")) {
     const id = mockState.payments.length + 1;
-    const row = {
+    const isManualPending = queryClean.includes("'Pending Verification'");
+    const isGatewayApproved = queryClean.includes("'Approved'");
+    const row = isManualPending ? {
+      id,
+      booking_id: Number(params[0]),
+      user_id: Number(params[1]),
+      gateway: params[2],
+      amount: Number(params[3]),
+      expected_amount: Number(params[4] ?? params[3]),
+      submitted_amount: Number(params[5] ?? params[3]),
+      currency: "NPR",
+      status: "Pending Verification",
+      transaction_ref: params[6],
+      payment_date: params[7] || null,
+      receipt_storage_key: params[8] || null,
+      receipt_mime_type: params[9] || null,
+      receipt_url: null,
+      notes: params[10] || null,
+      verified_by: null,
+      rejection_reason: null,
+      verified_at: null,
+      created_at: /* @__PURE__ */ new Date(),
+      updated_at: /* @__PURE__ */ new Date()
+    } : isGatewayApproved ? {
+      id,
+      booking_id: Number(params[0]),
+      user_id: Number(params[1]),
+      gateway: params[2],
+      amount: Number(params[3]),
+      expected_amount: Number(params[3]),
+      submitted_amount: Number(params[3]),
+      currency: "NPR",
+      status: "Approved",
+      transaction_ref: params[4],
+      payment_date: null,
+      receipt_storage_key: null,
+      receipt_mime_type: null,
+      receipt_url: null,
+      notes: null,
+      verified_by: params[5] || null,
+      rejection_reason: null,
+      verified_at: /* @__PURE__ */ new Date(),
+      created_at: /* @__PURE__ */ new Date(),
+      updated_at: /* @__PURE__ */ new Date()
+    } : {
       id,
       booking_id: Number(params[0]),
       user_id: Number(params[1]),
@@ -23304,6 +23534,127 @@ async function dbQuery(text, params = []) {
     });
     return { rows: list.reverse() };
   }
+  if (queryClean.includes("INSERT INTO notifications")) {
+    const id = mockState.notifications.length + 1;
+    const row = {
+      id,
+      user_id: Number(params[0]),
+      title: params[1],
+      message: params[2],
+      type: params[3] || "info",
+      related_booking_id: params[4] || null,
+      is_read: false,
+      created_at: /* @__PURE__ */ new Date()
+    };
+    mockState.notifications.push(row);
+    return { rows: [row] };
+  }
+  if (queryClean.includes("FROM notifications WHERE user_id =")) {
+    const userId = Number(params[0]);
+    return { rows: mockState.notifications.filter((n) => n.user_id === userId).reverse().slice(0, 50) };
+  }
+  if (queryClean.includes("UPDATE notifications SET is_read = TRUE")) {
+    if (queryClean.includes("WHERE id =")) {
+      const id = Number(params[0]);
+      const userId = Number(params[1]);
+      mockState.notifications.forEach((n) => {
+        if (n.id === id && n.user_id === userId) n.is_read = true;
+      });
+    } else {
+      const userId = Number(params[0]);
+      mockState.notifications.forEach((n) => {
+        if (n.user_id === userId) n.is_read = true;
+      });
+    }
+    return { rows: [] };
+  }
+  if (queryClean.includes("INSERT INTO booking_services")) {
+    const row = { id: mockState.booking_services.length + 1, booking_id: Number(params[0]), service_id: Number(params[1]), service_name: params[2], unit_price: Number(params[3]), calculated_amount: Number(params[4]) };
+    mockState.booking_services.push(row);
+    return { rows: [row] };
+  }
+  if (queryClean.includes("FROM booking_services WHERE booking_id =")) {
+    return { rows: mockState.booking_services.filter((s) => s.booking_id === Number(params[0])) };
+  }
+  if (queryClean.includes("INSERT INTO booking_status_history")) {
+    const row = { id: mockState.booking_status_history.length + 1, booking_id: Number(params[0]), old_status: params[1] ?? null, new_status: params[2] ?? params[1], changed_by: params[3] ?? params[2] ?? null, notes: params[params.length - 1], created_at: /* @__PURE__ */ new Date() };
+    mockState.booking_status_history.push(row);
+    return { rows: [row] };
+  }
+  if (queryClean.includes("FROM booking_status_history WHERE booking_id =")) {
+    return { rows: mockState.booking_status_history.filter((h) => h.booking_id === Number(params[0])).reverse() };
+  }
+  if (queryClean.includes("INSERT INTO security_deposits")) {
+    const exists = mockState.security_deposits.find((d) => d.booking_id === Number(params[0]));
+    if (exists) return { rows: [exists] };
+    const row = { id: mockState.security_deposits.length + 1, booking_id: Number(params[0]), user_id: Number(params[1]), amount: Number(params[2]), status: "Held", deduction_amount: 0, deduction_reason: null, created_at: /* @__PURE__ */ new Date(), updated_at: /* @__PURE__ */ new Date() };
+    mockState.security_deposits.push(row);
+    return { rows: [row] };
+  }
+  if (queryClean.includes("UPDATE security_deposits SET status =")) {
+    const bookingId = Number(params[params.length - 1]);
+    const dep = mockState.security_deposits.find((d) => d.booking_id === bookingId);
+    if (dep) {
+      if (queryClean.includes("deduction_amount =")) {
+        dep.status = params[0];
+        dep.deduction_amount = Number(params[1] || 0);
+        dep.deduction_reason = params[2] || null;
+      } else {
+        dep.status = "Released";
+      }
+      dep.updated_at = /* @__PURE__ */ new Date();
+      return { rows: [dep] };
+    }
+    return { rows: [] };
+  }
+  if (queryClean.includes("FROM security_deposits")) {
+    if (queryClean.includes("WHERE booking_id =")) {
+      return { rows: mockState.security_deposits.filter((d) => d.booking_id === Number(params[0])) };
+    }
+    const list = mockState.security_deposits.map((sd) => {
+      const u = mockState.users.find((us) => us.id === sd.user_id) || {};
+      const b = mockState.bookings.find((bk) => bk.id === sd.booking_id) || {};
+      return { ...sd, user_name: u.full_name || "Customer", booking_status: b.status || "" };
+    });
+    return { rows: list.reverse() };
+  }
+  if (queryClean.includes("INSERT INTO refunds")) {
+    const row = queryClean.includes("payment_id") ? { id: mockState.refunds.length + 1, payment_id: Number(params[0]), booking_id: Number(params[1]), amount: Number(params[2]), reason: params[3], status: "Processed", processed_by: Number(params[4]), created_at: /* @__PURE__ */ new Date() } : { id: mockState.refunds.length + 1, payment_id: null, booking_id: Number(params[0]), amount: Number(params[1]), reason: params[2], status: "Pending Review", processed_by: Number(params[3]), created_at: /* @__PURE__ */ new Date() };
+    mockState.refunds.push(row);
+    return { rows: [row] };
+  }
+  if (queryClean.includes("FROM refunds")) {
+    const list = mockState.refunds.map((r) => {
+      const b = mockState.bookings.find((bk) => bk.id === r.booking_id) || {};
+      const u = mockState.users.find((us) => us.id === b.user_id) || {};
+      return { ...r, user_name: u.full_name || "Customer" };
+    });
+    return { rows: list.reverse() };
+  }
+  if (queryClean.includes("SELECT COUNT(*) FROM travel_packages")) {
+    return { rows: [{ count: String(mockState.travel_packages.filter((p) => p.is_active !== false).length) }] };
+  }
+  if (queryClean.includes("FROM travel_packages")) {
+    if (queryClean.includes("WHERE slug =")) {
+      return { rows: mockState.travel_packages.filter((p) => p.slug === params[0]) };
+    }
+    if (queryClean.includes("WHERE id =")) {
+      return { rows: mockState.travel_packages.filter((p) => p.id === Number(params[0])) };
+    }
+    if (queryClean.includes("WHERE is_active = TRUE")) {
+      return { rows: mockState.travel_packages.filter((p) => p.is_active !== false) };
+    }
+    return { rows: mockState.travel_packages };
+  }
+  if (queryClean.includes("SELECT COUNT(*) FROM drivers")) {
+    return { rows: [{ count: String(mockState.drivers.filter((d) => d.is_active !== false).length) }] };
+  }
+  if (queryClean.includes("FROM drivers")) {
+    if (queryClean.includes("WHERE id =")) {
+      return { rows: mockState.drivers.filter((d) => d.id === Number(params[0])) };
+    }
+    return { rows: mockState.drivers };
+  }
   if (queryClean.includes("FROM company_settings")) {
     return { rows: mockState.company_settings };
   }
@@ -23311,7 +23662,17 @@ async function dbQuery(text, params = []) {
     return { rows: mockState.additional_services };
   }
   if (queryClean.includes("FROM promo_codes")) {
+    if (queryClean.includes("UPPER(code) =")) {
+      const code = String(params[0]).toUpperCase();
+      return { rows: mockState.promo_codes.filter((p) => p.code.toUpperCase() === code && p.is_active !== false) };
+    }
     return { rows: mockState.promo_codes };
+  }
+  if (queryClean.includes("UPDATE promo_codes SET used_count =")) {
+    const code = String(params[0]).toUpperCase();
+    const pr = mockState.promo_codes.find((p) => p.code.toUpperCase() === code);
+    if (pr) pr.used_count = Number(pr.used_count || 0) + 1;
+    return { rows: pr ? [pr] : [] };
   }
   if (queryClean.includes("FROM faqs")) {
     return { rows: mockState.faqs };
@@ -25658,6 +26019,7 @@ function registerPlatformRoutes(app2) {
   });
   app2.get("/api/v1/services", async (_req, res) => {
     try {
+      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
       const resRows = await dbQuery("SELECT * FROM additional_services WHERE is_active = TRUE ORDER BY id ASC");
       return res.json({ success: true, data: resRows.rows });
     } catch {
@@ -25692,6 +26054,7 @@ function registerPlatformRoutes(app2) {
   });
   app2.get("/api/v1/faqs", async (_req, res) => {
     try {
+      res.setHeader("Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
       const resRows = await dbQuery("SELECT * FROM faqs WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC");
       return res.json({ success: true, data: resRows.rows });
     } catch {
@@ -25699,11 +26062,13 @@ function registerPlatformRoutes(app2) {
     }
   });
   app2.get("/api/v1/settings/public", async (_req, res) => {
+    res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
     const settings = await getCompanySettingsMap();
     return res.json({ success: true, data: settings });
   });
   app2.get("/api/v1/packages", async (req, res) => {
     try {
+      res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
       const category = req.query.category?.toString();
       const rows = await dbQuery("SELECT * FROM travel_packages WHERE is_active = TRUE ORDER BY id ASC");
       const filtered = category && category !== "All" ? rows.rows.filter((p) => p.category.toLowerCase().includes(category.toLowerCase())) : rows.rows;
@@ -26099,7 +26464,6 @@ function registerPlatformRoutes(app2) {
 }
 
 // server.ts
-import_dotenv.default.config();
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
 var app = express();
@@ -26296,7 +26660,7 @@ app.post(
         [cleanEmail, passwordHash, payload.full_name, payload.phone, verificationToken]
       );
       const newUser = result.rows[0];
-      const verificationLink = `${process.env.APP_URL || "http://localhost:3000"}/verify-email?token=${verificationToken}`;
+      const verificationLink = `${process.env.APP_URL || "http://localhost:3000"}/#/verify-email?token=${verificationToken}`;
       await logAuditEvent(
         newUser.id,
         newUser.email,
@@ -28292,13 +28656,12 @@ app.get("/api/v1/config/map", (req, res) => {
   });
 });
 app.get("/api/v1/locations", async (req, res) => {
+  res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   try {
     const result = await dbQuery("SELECT * FROM locations ORDER BY id ASC");
     if (result.rows && result.rows.length > 0) {
-      console.log(`\u{1F4CD} Serving ${result.rows.length} fleet hubs from PostgreSQL.`);
       return res.json({ success: true, count: result.rows.length, data: result.rows });
     }
-    console.log(`\u{1F4CD} Locations table is empty, serving ${initialLocations.length} initial locations.`);
     return res.json({ success: true, count: initialLocations.length, data: initialLocations });
   } catch (err) {
     console.warn("\u26A0\uFE0F Notice fetching locations from database, serving verified hub fallback:", err?.message || err);
@@ -28540,7 +28903,7 @@ app.use("/api", (req, res) => {
 var startServer = async () => {
   await initializeDatabase();
   if (process.env.NODE_ENV === "production" && !process.env.VERCEL) {
-    app.use(express.static(path3.join(__dirname, "dist")));
+    app.use(express.static(path3.join(__dirname, "dist"), { maxAge: "7d" }));
     app.get("*", (req, res) => {
       res.sendFile(path3.join(__dirname, "dist", "index.html"));
     });
@@ -28576,14 +28939,14 @@ var startServer = async () => {
     });
   }
 };
-var isRunningDirectly = !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME && Boolean(
+var isRunningDirectly = process.env.DISABLE_SERVER_LISTEN !== "1" && !process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME && Boolean(
   process.argv[1] && (process.argv[1].endsWith("server.ts") || process.argv[1].endsWith("server.js") || process.argv[1].includes("tsx"))
 );
 if (isRunningDirectly) {
   startServer().catch((err) => {
     console.error("\u274C Server startup failed:", err);
   });
-} else {
+} else if (process.env.DISABLE_SERVER_LISTEN !== "1") {
   ensureDbInitialized().catch((err) => {
     console.warn("Serverless DB initialization notice:", err.message);
   });
